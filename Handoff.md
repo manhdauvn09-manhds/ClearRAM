@@ -15,7 +15,7 @@ Một bản duy nhất (C15). Các bản 2026-10-10.4 / 2026-10-11.1 / 2026-10-1
 
 **Bộ chạy portable (build lại 2026-11-26, có cửa sổ Lịch sử thao tác)**
 - Folder: `E:\Develop\OthersApplication\MemoryClear\artifacts\releases\20261126-134228-32c5a6\MemoryClear\Start-MemoryClear.cmd`; ZIP `MemoryClear-2026.10.11.1-preview.zip` cùng thư mục cha, 199478 bytes, 58 file, SHA256 10D796A2…6E72 (khớp sidecar). Packaged WPF smoke + ZIP entry hashes Passed; có JournalHistory/HistoryView; không có .data/.git/.harness; CLI `History` trong gói chạy exit 0. Proof `docs/verification/portable-build.json`; ReleaseAcceptance=Unverified.
-- Desktop: `MemoryClear.lnk` → source; `MemoryClear Portable 2026-10-11.lnk` vẫn trỏ bản 20261123 (cũ). Shortcut cho bản 20261126 chưa tạo (ghi Desktop nằm ngoài thư mục dự án → operator chạy `Create-DesktopShortcut.ps1` trong gói; tên mới `MemoryClear Portable 2026.10.11.1-preview.lnk`).
+- Desktop (đọc lại 26/11): `MemoryClear.lnk` → source; `MemoryClear Portable 2026.10.11.1-preview.lnk` → bản 20261126 (operator tạo); `MemoryClear Portable 2026-10-11.lnk` còn trỏ bản 20261123 cũ.
 
 **Audit bảo mật 2026-11-23** — report local `docs/security/Security-Report-2026-11-23.html` (untracked; Ops/OPS-MCP-80 đã review, bản Ops ở `E:\Develop\ClaudeMCPServer\docs\Security\ops-review-20261123.md` mục B).
 - Code sản phẩm: 0 Critical/High/Medium; Low còn lại ở OPEN; workflow đã có `permissions: contents: read` (9b2d8b4).
@@ -49,7 +49,7 @@ Một bản duy nhất (C15). Các bản 2026-10-10.4 / 2026-10-11.1 / 2026-10-1
 - Danh sách app đóng một chạm. until: user cung cấp và duyệt; mặc định trống, không suy ra từ CPU thấp.
 - Nhiều instance cùng ghi settings/log/cooldown. until: có kiểm thử multi-instance.
 - Visual QA các trang HTML. until: operator xem trực quan; DOM fixture không thay visual QA, không vòng chặn file:// bằng server/browser khác.
-- `tests/Check-TempCleanup.ps1` (check "Journal create-new…") ghi journal thử nghiệm vào `.data` thật (16 file `NotChain`). until: test chuyển sang project root fixture, hoặc chấp nhận và ghi rõ.
+- 16 journal thử nghiệm cũ `{"Kind":"TestOnly"}` còn trong `.data` thật (hiện `NotChain`, test đã sửa 26/11 không ghi thêm). until: operator xóa các file đó hoặc chấp nhận giữ.
 - Low còn lại: journal hash không khóa (đổi chữ "tamper-evident" hoặc HMAC/DPAPI); giới hạn 64MiB hardcode ở FileInventory.cs:310 thay vì policy JSON (C2). until: chọn sửa hoặc chấp nhận ghi rõ.
 
 ## AVOID
