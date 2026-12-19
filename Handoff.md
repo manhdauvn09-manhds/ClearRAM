@@ -18,7 +18,7 @@ Một bản duy nhất (C15). Các bản 2026-10-10.4 / 2026-10-11.1 / 2026-10-1
 - Desktop (đọc lại 26/11): `MemoryClear.lnk` → source; `MemoryClear Portable 2026.10.11.1-preview.lnk` → bản 20261126 (operator tạo); `MemoryClear Portable 2026-10-11.lnk` còn trỏ bản 20261123 cũ.
 
 **Audit bảo mật 2026-11-23** — report local `docs/security/Security-Report-2026-11-23.html` (untracked; Ops/OPS-MCP-80 đã review, bản Ops ở `E:\Develop\ClaudeMCPServer\docs\Security\ops-review-20261123.md` mục B).
-- Code sản phẩm: 0 Critical/High/Medium; Low còn lại ở OPEN; workflow đã có `permissions: contents: read` (9b2d8b4).
+- Code sản phẩm: 0 Critical/High/Medium; 2 Low đã đóng 2026-12-19 bằng ghi rõ (hash journal không khóa: README/GUI/docs; 64 MiB là giới hạn cứng native: `docs/CLEAN_DATA_TEMP.md`, operator chọn); workflow đã có `permissions: contents: read` (9b2d8b4).
 - CyberAlert (bảng 21/11): Git 2.56.1, Node 24.22.3, Chrome 158 đã vá; Starlette Python 3.14 nâng lên 1.10.0 (fastapi 0.165.0) theo lựa chọn operator.
 - Máy dev: hardening do operator chạy `docs/security/Harden-RdpSmb.ps1` (admin), assistant đo lại xong 23/11. 2 cảnh báo Defender là fixture test của Ops và SecAegis (đã xác nhận) — dương tính giả.
 - Docs/HTML đồng bộ lại (9b2d8b4): đường dẫn mới, README, danh sách handoff tự sinh, Memory L3 max10. Checks 23/11: check-plan PASS, clean-data 18/18, memory-design 13/13, runtime-policies 9/9.
@@ -50,7 +50,6 @@ Một bản duy nhất (C15). Các bản 2026-10-10.4 / 2026-10-11.1 / 2026-10-1
 - Nhiều instance cùng ghi settings/log/cooldown. until: có kiểm thử multi-instance.
 - Visual QA các trang HTML. until: operator xem trực quan; DOM fixture không thay visual QA, không vòng chặn file:// bằng server/browser khác.
 - 16 journal thử nghiệm cũ `{"Kind":"TestOnly"}` còn trong `.data` thật (hiện `NotChain`, test đã sửa 26/11 không ghi thêm). until: operator xóa các file đó hoặc chấp nhận giữ.
-- Low còn lại: journal hash không khóa (đổi chữ "tamper-evident" hoặc HMAC/DPAPI); giới hạn 64MiB hardcode ở FileInventory.cs:310 thay vì policy JSON (C2). until: chọn sửa hoặc chấp nhận ghi rõ.
 
 ## AVOID
 
