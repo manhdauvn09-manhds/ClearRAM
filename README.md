@@ -94,6 +94,8 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tests\Run-Tests.ps1
 powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\tests\Check-Clear.ps1
 ```
 
+Chạy toàn bộ kiểm thử (khoảng 2–3 phút): `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tests\Run-Suite.ps1`.
+
 `tests/Run-Tests.ps1 -Integration` tạo, đóng và kill **chỉ process thử do bộ test tạo**, ghi báo cáo vào `artifacts/tests/results.json`. Không tự chạy test này trên dữ liệu công việc thực.
 
 Đây là bản thử nghiệm. Ma trận Windows 10/11, kiểm tra layout/DPI, hộp thoại dữ liệu chưa lưu, áp lực RAM trong VM và soak test vẫn phải nghiệm thu trước phát hành chính thức. Xem trạng thái mới nhất trong `IMPLEMENTATION_PLAN.md`.

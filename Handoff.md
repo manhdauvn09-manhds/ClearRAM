@@ -29,6 +29,8 @@ Một bản duy nhất (C15). Các bản 2026-10-10.4 / 2026-10-11.1 / 2026-10-1
 
 **Office 2026-11-26** — operator chạy `docs/security/Update-Office.ps1` (local); đo `VersionToReport` 16.0.20625.20108 → 16.0.20625.20142. Bản vá CVE Outlook KEV cho Current Channel là 2610 build 20527.20196 (nguồn thứ cấp) → đã vá; report local mục 6 cập nhật.
 
+**Agent pack 2026-12-23** — `agent-config.yaml` khai lệnh PowerShell thật (hết WARN mẫu Node/Vitest). Thêm `tests/Run-Suite.ps1`: không tham số = toàn bộ 28 mục (22 Check-*, Run-Tests, smoke WPF, 4 check node); truyền file = test liên quan, không chắc thì chạy hết. Đo: 2 lượt liên tiếp 28/28 (151 s, 120 s); doctor 18 OK / 1 WARN / 0 FAIL; policy-ci 65/0/2 skip; agent-config pass schema. CI vẫn dùng danh sách riêng trong `verify.yml` (thiếu HistoryUI, JournalHistory, TaskRelease, TaskUI, TempUI).
+
 **CI 2026-12-23** — workflow `Verify PowerShell preview` đỏ từ a6c1a7d (26/11) tới 9d85647: `tests/Check-DiskReviewUI.ps1` còn đòi 29 điều khiển trong khi nút DiskHistory đưa lên 30 (Check-DiskUI đã sửa, file này bị sót); các bước sau nó bị bỏ qua suốt thời gian đó. Đã sửa thành 30, không đụng app. Đo trên máy (PS 5.1): Run-Tests 14/14, Check-Clear 12/12, Checkboxes, smoke WPF và mọi Check-* trong workflow exit 0 (DiskOperations 17/17, DiskOperationUI 13/13 khi chạy riêng). Kết quả CI của commit sửa: xem GitHub Actions.
 
 **Harness 1.8.46 2026-12-23** — operator cài bundle 1.8.45 → 1.8.46 (release toolkit f74157e); bản này thêm khóa `context.declared_tech_stack`. Đã khai `["powershell", "wpf"]` trong `casan-policies.yaml` (giữ bản dự án, không gộp phần khác của `.new`). Đo sau sửa: doctor 17 OK / 2 WARN / 0 FAIL (hết FAIL H1 tech_stack); bundle integrity 103 script khớp receipt v1.8.46; harness-eval policy-ci 65/0/2 skip, red-team 13/13, golden 62/62. Không chạy `tests/Run-Tests.ps1` (không đụng app).
@@ -46,7 +48,7 @@ Một bản duy nhất (C15). Các bản 2026-10-10.4 / 2026-10-11.1 / 2026-10-1
 
 ## OPEN
 
-- Còn WARN `agent-config.yaml` là mẫu Node/Vitest. until: chỉnh theo stack PowerShell.
+- `tests/Check-TaskRelease.ps1` ghi journal của process mẫu vào `.data` thật (đo 23/12: +10 file `memory-operation-*.jsonl` sau một lượt Run-Suite, 121 → 131), làm bẩn Lịch sử thao tác. until: test ghi vào thư mục fixture như Check-TempCleanup đã làm.
 - `docs/security/` (report + Harden-RdpSmb.ps1 + Update-Office.ps1) chỉ ở local. until: operator chọn giữ local hoặc commit.
 - Security log (4624/4625) chưa đọc được (cần admin). until: operator chạy kiểm Security log elevated (Get-WinEvent Security 4624 type 10 / 4625, 72h).
 - Shortcut Desktop (source + portable) chưa launch thử. until: user mở GUI từ từng shortcut và xác nhận.
@@ -63,7 +65,7 @@ Một bản duy nhất (C15). Các bản 2026-10-10.4 / 2026-10-11.1 / 2026-10-1
 ## AVOID
 
 - Không `git add -A`; commit cập nhật harness tách riêng khỏi việc app; không stage `.data`, `artifacts`, telemetry/ledger.
-- Không chạy song song `Check-DiskOperations`, `Check-DiskOperationUI`, `Check-DiskCrash`: chung khóa giao dịch Disk nên báo đỏ giả ("Another Disk transaction is active"); chạy tuần tự như CI.
+- Không tự chạy song song các test Disk/Temp/Task: chung mutex sản phẩm nên báo đỏ giả ("Another Disk transaction is active"); `Check-JournalHistory` phải chạy một mình (đọc `.data` thật). Dùng `tests/Run-Suite.ps1`, script đã xếp sẵn; test mới dùng mutex phải thêm vào `$serial`.
 - Không bật gate (executionEnabled/productionExecutionEnabled) để né dependencies; không import FixtureExecutor vào GUI; không auto Close→Force, kill tree, UAC/ACL/TrustedInstaller bypass.
 - Không thử Clear/Close/Kill/cleanup trên app hoặc dữ liệu thật để QA; fixture luôn cô lập, chỉ dọn PID/file do test tạo.
 - Không coi tên/CPU/RAM/size/tuổi/thiếu uninstall key là bằng chứng rác hoặc app không cần; không cộng size unknown/quarantine cùng ổ vào reclaim.
