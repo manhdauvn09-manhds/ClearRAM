@@ -29,6 +29,8 @@ Một bản duy nhất (C15). Các bản 2026-10-10.4 / 2026-10-11.1 / 2026-10-1
 
 **Office 2026-11-26** — operator chạy `docs/security/Update-Office.ps1` (local); đo `VersionToReport` 16.0.20625.20108 → 16.0.20625.20142. Bản vá CVE Outlook KEV cho Current Channel là 2610 build 20527.20196 (nguồn thứ cấp) → đã vá; report local mục 6 cập nhật.
 
+**CI 2026-12-23** — workflow `Verify PowerShell preview` đỏ từ a6c1a7d (26/11) tới 9d85647: `tests/Check-DiskReviewUI.ps1` còn đòi 29 điều khiển trong khi nút DiskHistory đưa lên 30 (Check-DiskUI đã sửa, file này bị sót); các bước sau nó bị bỏ qua suốt thời gian đó. Đã sửa thành 30, không đụng app. Đo trên máy (PS 5.1): Run-Tests 14/14, Check-Clear 12/12, Checkboxes, smoke WPF và mọi Check-* trong workflow exit 0 (DiskOperations 17/17, DiskOperationUI 13/13 khi chạy riêng). Kết quả CI của commit sửa: xem GitHub Actions.
+
 **Harness 1.8.46 2026-12-23** — operator cài bundle 1.8.45 → 1.8.46 (release toolkit f74157e); bản này thêm khóa `context.declared_tech_stack`. Đã khai `["powershell", "wpf"]` trong `casan-policies.yaml` (giữ bản dự án, không gộp phần khác của `.new`). Đo sau sửa: doctor 17 OK / 2 WARN / 0 FAIL (hết FAIL H1 tech_stack); bundle integrity 103 script khớp receipt v1.8.46; harness-eval policy-ci 65/0/2 skip, red-team 13/13, golden 62/62. Không chạy `tests/Run-Tests.ps1` (không đụng app).
 
 **Harness 2026-12-23** — bundle standard-governance 1.8.36 → 1.8.45 (cài 2026-12-21, harnessd đang chạy v0.3.6 cổng 47631) commit riêng, gồm `command-deny-baseline.json` + schema, `lib-python.ps1` mới, khối `.gitignore` giữ `.harness/scripts/lib/`. Đo 23/12: harness doctor 16 OK / 2 WARN / 1 FAIL; bundle integrity 103 script khớp receipt v1.8.45; harness-eval policy-ci 64/1/2 skip, red-team 13/13, golden 62/62. FAIL doctor (tech_stack unknown) và FAIL policy-ci H1:pointer-store (thiếu srs_path/spec_path) có từ trước bản này (test-reports.jsonl đã 64/1 từ 17/12): context-build chỉ dò file manifest/`SRS*.md`, dự án PowerShell không có. Checks plan/clean-data 18/18/memory-design 13/13/runtime-policies 9/9 PASS; không chạy `tests/Run-Tests.ps1` (bản cập nhật không đụng app).
@@ -61,6 +63,7 @@ Một bản duy nhất (C15). Các bản 2026-10-10.4 / 2026-10-11.1 / 2026-10-1
 ## AVOID
 
 - Không `git add -A`; commit cập nhật harness tách riêng khỏi việc app; không stage `.data`, `artifacts`, telemetry/ledger.
+- Không chạy song song `Check-DiskOperations`, `Check-DiskOperationUI`, `Check-DiskCrash`: chung khóa giao dịch Disk nên báo đỏ giả ("Another Disk transaction is active"); chạy tuần tự như CI.
 - Không bật gate (executionEnabled/productionExecutionEnabled) để né dependencies; không import FixtureExecutor vào GUI; không auto Close→Force, kill tree, UAC/ACL/TrustedInstaller bypass.
 - Không thử Clear/Close/Kill/cleanup trên app hoặc dữ liệu thật để QA; fixture luôn cô lập, chỉ dọn PID/file do test tạo.
 - Không coi tên/CPU/RAM/size/tuổi/thiếu uninstall key là bằng chứng rác hoặc app không cần; không cộng size unknown/quarantine cùng ổ vào reclaim.

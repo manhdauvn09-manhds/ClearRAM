@@ -22,7 +22,7 @@ Import-Module (Join-Path $projectRoot 'app\CleanData\MemoryClear.Disk.psm1')
 $scan=Get-MCDiskScan -FixtureRoots @($root);$rows=@($scan.Rows|Where-Object{$_.Name-ne'.memoryclear-fixture'});$risks=@{};foreach($row in $rows){$risks[$row.Identity]=if($row.Name-eq'sample-save.db'){'Danger'}else{'Blocked'};$row.Effect='Ví dụ: xóa vĩnh viễn có thể mất database/save, không có Undo.'}
 $view=New-MCDiskReviewWindow $scan $rows 'ui-scope' -FixtureRisks $risks
 try{
-    Assert ($diskUI.Count-eq29-and$diskUI.DiskReview) 'Expected 29 main Disk controls including review entry'
+    Assert ($diskUI.Count-eq30-and$diskUI.DiskReview) 'Expected 30 main Disk controls including review entry and DiskHistory'
     Assert (-not$diskUI.DiskReview.IsEnabled) 'Review entry must be disabled without selection'
     $script:diskResult=$scan;Update-MCDiskView;$diskUI.DiskFiles.SelectedItem=$rows[0]
     Assert $diskUI.DiskReview.IsEnabled 'Review entry must enable only with current selection'
