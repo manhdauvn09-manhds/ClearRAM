@@ -61,7 +61,7 @@ Một bản duy nhất (C15). Các bản 2026-10-10.4 / 2026-10-11.1 / 2026-10-1
 - Danh sách app đóng một chạm. until: user cung cấp và duyệt; mặc định trống, không suy ra từ CPU thấp.
 - Nhiều instance cùng ghi settings/log/cooldown. until: có kiểm thử multi-instance.
 - Visual QA các trang HTML. until: operator xem trực quan; DOM fixture không thay visual QA, không vòng chặn file:// bằng server/browser khác.
-- 164 journal `*-operation-*.jsonl` trong `.data` thật đều do test ghi (97 memory của `MemoryClear.TaskQA.exe`, 67 temp của file QA; đo 23/12), làm bẩn Lịch sử thao tác. Test đã sửa, không ghi thêm. until: operator đồng ý dọn hoặc chấp nhận giữ.
+- 164 journal do test ghi đã chuyển từ `.data` sang `artifacts/old-test-journals` (23/12, kèm `SHA256SUMS.txt`, hash khớp 164/164); Lịch sử thao tác giờ trống. until: operator xóa thư mục đó khi không cần nữa.
 
 ## AVOID
 
