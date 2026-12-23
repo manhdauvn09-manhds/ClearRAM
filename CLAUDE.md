@@ -1,5 +1,5 @@
 <!-- BEGIN harness-governance -->
-<!-- standard-governance v1.8.36 - MANAGED BLOCK. Edits inside are replaced on the next install; put your own project rules OUTSIDE this block. -->
+<!-- standard-governance v1.8.45 - MANAGED BLOCK. Edits inside are replaced on the next install; put your own project rules OUTSIDE this block. -->
 
 <!--
   Harness AI Toolkit — Common Governance Reference
@@ -38,7 +38,7 @@ what is inside it. Run the installer with `-MergeGuides` / `--merge-guides`.
 
 > **What this actually buys you.** Only Claude Code *enforces* these rules, via
 > `.claude/settings.json` hooks and permission deny lists that can block a tool
-> call. Every other assistant has no hook mechanism — for them this text is
+> call. No other assistant has a hook wired to these guards (Codex has hooks of its own; they are not connected) — for them this text is
 > guidance a model may ignore. If you need those assistants genuinely
 > constrained, the control has to sit outside the assistant: a server-side
 > gateway/PDP, CI that fails the build (`policy-ci`), and branch protection with

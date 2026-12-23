@@ -85,6 +85,26 @@ def fact_git(root):
             "subject": subject[:80], "dirty": dirty, "ahead": (int(ahead) if ahead and ahead.isdigit() else None)}
 
 
+def _gate_workflow_names(root):
+    """The `name:` of every workflow file in .github/workflows (file stem when it has none):
+    the runs that can vouch for a commit. Read from the files, not hard-coded (C2)."""
+    names = set()
+    for p in glob.glob(os.path.join(root, ".github", "workflows", "*.y*ml")):
+        stem = os.path.splitext(os.path.basename(p))[0]
+        name = ""
+        try:
+            with open(p, encoding="utf-8-sig") as f:
+                for line in f:
+                    m = re.match(r"^name:\s*(.+?)\s*$", line)
+                    if m:
+                        name = m.group(1).strip().strip("'\"")
+                        break
+        except OSError:
+            continue
+        names.add(name or stem)
+    return names
+
+
 def fact_ci(root, sha):
     """CI result for THIS commit, four honest states (same vocabulary as harness doctor)."""
     gh = shutil.which("gh")
@@ -108,6 +128,16 @@ def fact_ci(root, sha):
         return {"state": "unknown", "source": "gh", "detail": "gh returned non-JSON"}
     if not runs:
         return {"state": "none", "source": "gh run list --commit %s" % sha[:8], "detail": "no workflow run for this commit (not pushed, or CI did not trigger)"}
+    # Only a workflow this repo defines is its gate. Dependabot Updates (and any other run GitHub
+    # starts on its own) passing says nothing about the code: on 30-11 four of them were the
+    # only runs on HEAD and the NOW block read "CI: XANH" while Actions was blocked (C14).
+    gates = _gate_workflow_names(root)
+    other = sorted({r.get("workflowName") or r.get("name") or "?" for r in runs
+                    if (r.get("workflowName") or r.get("name") or "?") not in gates})
+    runs = [r for r in runs if (r.get("workflowName") or r.get("name") or "?") in gates]
+    if not runs:
+        return {"state": "none", "source": "gh run list --commit %s" % sha[:8],
+                "detail": "no run of this repo's CI workflow for this commit (only: %s -- not a gate)" % ", ".join(other)}
     names = []
     worst = "pass"
     for r in runs:
@@ -411,6 +441,17 @@ def evaluate_until(root, cond, fleet_base=""):
         return False, ("HEAD not on %s" % arg if p.returncode == 1 else "%d file(s) uncommitted" % dirty)
     if kind == "ci_green":
         c = fact_ci(root, arg)
+        if c["state"] != "pass":
+            # GitHub cannot vouch: the server-side run for that exact commit may (12-11).
+            try:
+                import harness_doctor as hd
+                full = hd._git_head(root, arg) or arg
+                s = hd._read_server_summary(root, full)
+            except Exception:  # noqa: BLE001
+                s = None
+            if s:
+                c = {"state": "pass" if s.get("verdict") == "pass" else "fail",
+                     "detail": "%s (%s)" % (server_ci_detail(s), s["_path"])}
         if c["state"] == "pass":
             return True, c["detail"]
         if c["state"] in ("fail", "none"):

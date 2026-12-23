@@ -293,6 +293,73 @@ _ASSIGN_PS = re.compile(r"\$([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(\"[^\"]*\"|'[^']*'|[
 _ASSIGN_SH = re.compile(r"(?:^|[\s;])(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)=(\"[^\"]*\"|'[^']*'|[^\s;&|]+)")
 
 
+def _quote_mask(text):
+    """mask[i] is True when character i sits inside a quoted string (the quote marks
+    included). B-142: a `|`, `;`, `&` or `>` inside quotes is text, not shell syntax --
+    cutting there turned the next word of a grep pattern into a verb. A quote that never
+    closes masks nothing: guessing where it ends would hide the rest of the command."""
+    mask = [False] * len(text)
+    i = 0
+    n = len(text)
+    while i < n:
+        ch = text[i]
+        if ch in "\"'":
+            j = i + 1
+            while j < n:
+                if ch == '"' and text[j] in "\\`" and j + 1 < n:
+                    j += 2
+                    continue
+                if text[j] == ch:
+                    break
+                j += 1
+            if j < n:
+                for k in range(i, j + 1):
+                    mask[k] = True
+                i = j + 1
+                continue
+        elif ch == "\\" and i + 1 < n:
+            i += 2
+            continue
+        i += 1
+    return mask
+
+
+def _split_top(command):
+    """The command cut at separators that are OUTSIDE quotes."""
+    mask = _quote_mask(command)
+    out = []
+    start = 0
+    for m in _SPLIT.finditer(command):
+        if mask[m.start()]:
+            continue
+        out.append(command[start:m.start()])
+        start = m.end()
+    out.append(command[start:])
+    return out
+
+
+_INLINE_SH = {"bash", "sh", "zsh", "dash"}       # -c "<command>"
+_INLINE_PS = {"powershell", "pwsh"}             # -Command / -c "<command>"
+
+
+def _inline_commands(verb, args):
+    """The command text a shell is told to run inline. It runs on THIS machine, so it is
+    read like the command itself (ssh's quoted part runs on another machine and is not)."""
+    low = [a.lower() for a in args]
+    if verb in _INLINE_SH and "-c" in low:
+        k = low.index("-c")
+        return args[k + 1:k + 2]
+    if verb in _INLINE_PS:
+        for flag in ("-command", "-c"):
+            if flag in low:
+                return [" ".join(a.strip("'\"") for a in args[low.index(flag) + 1:])]
+    if verb == "cmd":
+        for flag in ("/c", "/k"):
+            if flag in low:
+                return [" ".join(a.strip("'\"") for a in args[low.index(flag) + 1:])]
+    return []
+
+
 def _tokens(segment):
     out = []
     for m in re.finditer(r"\"[^\"]*\"|'[^']*'|[^\s]+", segment):
@@ -341,7 +408,7 @@ def _executed_scripts(verb, verb_tok, args):
     return out
 
 
-def write_targets(command, cwd, table, depth=0, _seen=None):
+def write_targets(command, cwd, table, depth=0, _seen=None, _inline=0):
     """[(verb, raw_token, absolute_path)] the command writes, as far as patterns can tell."""
     out = []
     if not command:
@@ -354,14 +421,17 @@ def write_targets(command, cwd, table, depth=0, _seen=None):
     script_ext = tuple(e.lower() for e in table.get("script_extensions", []))
     _seen = _seen if _seen is not None else set()
 
-    for seg in _SPLIT.split(command):
+    for seg in _split_top(command):
         seg = seg.strip()
         if not seg:
             continue
+        seg_mask = _quote_mask(seg)
         for m in _REDIRECT.finditer(seg):
             tok = m.group(1)
             if tok.startswith("&"):
                 continue
+            if seg_mask[m.start() + m.group(0).index(">")]:
+                continue                       # a `>` inside quotes is text
             p = expand(tok, cur, variables)
             if p:
                 out.append((">", tok, p))
@@ -430,6 +500,12 @@ def write_targets(command, cwd, table, depth=0, _seen=None):
                       "invoke-webrequest", "iwr", "pytest", "python", "py", "python3", "pip", "npm", "uv"):
             for t in flagvals:
                 add(t)
+        if _inline < 2:
+            for inner in _inline_commands(verb, args):
+                inner = inner.strip()
+                if len(inner) >= 2 and inner[0] in "\"'" and inner[-1] == inner[0]:
+                    inner = inner[1:-1]
+                out.extend(write_targets(inner, cur, table, depth, _seen, _inline + 1))
         # A script file the command RUNS: read it and apply the same patterns (depth 1).
         # Only when it is executed -- `.\x.ps1`, `& x.ps1`, `. x.ps1`, `./x.sh`,
         # `powershell|pwsh -File x`, `bash|sh x`, `cmd /c x`. A script merely NAMED as an

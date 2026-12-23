@@ -589,6 +589,88 @@ def list_keys(text, list_key, item_key):
 _posix = next((f for f in b["files"] if f["path"] == ".claude/settings.posix.json"), None)
 posix_selected = False
 
+# --- B-138: an OLDER SHIPPED copy of a bundle file is not a hand edit ---------------
+# A project that tracks .harness in git but does not commit install results gets its
+# working tree put back to older harness files (a checkout, a re-clone), while the
+# receipt keeps the hashes of the newer ones. "Disk differs from the baseline" then
+# reads as hand-edited: KEPT when the bundle did not change the file (receipt
+# `complete`, file releases behind, nothing says so), a CONFLICT when it did (receipt
+# `partial`, on every release). 24hHotnewsAI, 15-12: 23 files, 11 of them the guard's
+# own code. The bundle ships the proof that tells the two apart -- the release index
+# holds the normalised sha256 of every copy of every file any release shipped. Equal
+# to one of those = an old shipped copy, replaced. Equal to none = an edit, kept.
+# The index is read from THIS BUNDLE, never from disk: the disk copy may itself be old.
+INDEX_PATH = ".harness/control/release-index.json"
+stale_index = {}            # path -> {normalised sha256: "releases that shipped it"}
+ship_index_versions = None  # release names of the shipped index, in order
+stale_replaced = []
+
+
+def index_hash(data):
+    """sha256 the way the release index states it (harness_fingerprint.normalise):
+    leading UTF-8 BOM(s) stripped; CRLF -> LF unless the bytes hold a NUL."""
+    while data[:3] == b"\xef\xbb\xbf":
+        data = data[3:]
+    if not data:
+        return ""
+    if b"\0" not in data:
+        data = data.replace(b"\r\n", b"\n")
+    return hashlib.sha256(data).hexdigest()
+
+
+def index_version_names(idx):
+    names = []
+    for v in idx["versions"]:
+        n = v if isinstance(v, str) else str(v.get("version") or "")
+        if n:
+            names.append(n)
+    return names
+
+
+def parse_index(raw):
+    idx = json.loads(raw.decode("utf-8-sig"))
+    if not isinstance(idx, dict) or not isinstance(idx.get("files"), dict) or not isinstance(idx.get("versions"), list):
+        raise ValueError("it has no files/versions")
+    return idx
+
+
+_idx_entry = next((x for x in b["files"] if x["path"] == INDEX_PATH), None)
+if _idx_entry is not None:
+    try:
+        _idx = parse_index(base64.b64decode(_idx_entry["b64"]))
+        for _p, _ents in _idx["files"].items():
+            stale_index[_p] = {str(e["sha256"]): ", ".join(str(v) for v in e.get("versions", []))
+                               for e in _ents if e.get("sha256")}
+        ship_index_versions = index_version_names(_idx)
+    except Exception as e:
+        # C13: say the check did not run; do not guess. Behaviour is then the old one.
+        stale_index, ship_index_versions = {}, None
+        print("[index] the release index in this bundle is not usable (%s) -- an older shipped copy cannot be told "
+              "from a hand edit in this run; such files are kept, as before" % e)
+
+
+def stale_shipped_label(rel, disk_bytes):
+    """"" when the bytes are not provably an older shipped copy of this path, else the
+    release(s) that shipped them. The index does not list its own hashes (it describes
+    releases, so it cannot be part of one); an older copy of the index is recognised by
+    content -- it parses, and its release list is a prefix of the shipped one's."""
+    if not disk_bytes:
+        return ""
+    if rel == INDEX_PATH:
+        if not ship_index_versions:
+            return ""
+        try:
+            names = index_version_names(parse_index(disk_bytes))
+        except Exception:
+            return ""
+        if not names or names != ship_index_versions[:len(names)]:
+            return ""
+        return "an index of releases up to %s" % names[-1]
+    h = index_hash(disk_bytes)
+    label = stale_index.get(rel, {}).get(h) if h else None
+    return "release %s" % label if label else ""
+
+
 for f in b["files"]:
     dest = safe_dest(target, f["path"])
     if f["path"] == ".claude/settings.json" and _posix is not None:
@@ -774,25 +856,35 @@ for f in b["files"]:
         # edit from a first install, and guessing would cry wolf or hide it.
         base = prev_hashes.get(f["path"])
         if base and base not in disk_forms:
-            # Hand-edited. If the bundle has not moved on since the last run there is
-            # nothing to adopt: keep the edit, no .new, no conflict. (Not when the
-            # last run already left this file in conflict -- the receipt's shipped
-            # hash then names the copy that was REFUSED, so "unchanged" would be
-            # measured against the very bytes the edit is in conflict with.)
-            if prev_state.get(f["path"]) != "conflict" and prev_ship.get(f["path"]) == ship_hash:
-                print("  [KEEP]  %s (yours; edited since the last install, the bundle has not changed it)" % f["path"])
-                kept += 1
-                outcome[f["path"]] = ("kept", carry)
+            # Differs from the baseline -- but is it an edit? Bytes some earlier
+            # release shipped are an old copy, not an edit (B-138): nothing of the
+            # project's to protect, so the file goes on to the ordinary overwrite
+            # below (and, without --force, to the ordinary SKIP).
+            stale_from = stale_shipped_label(f["path"], disk)
+            if not stale_from:
+                # Hand-edited. If the bundle has not moved on since the last run there is
+                # nothing to adopt: keep the edit, no .new, no conflict. (Not when the
+                # last run already left this file in conflict -- the receipt's shipped
+                # hash then names the copy that was REFUSED, so "unchanged" would be
+                # measured against the very bytes the edit is in conflict with.)
+                if prev_state.get(f["path"]) != "conflict" and prev_ship.get(f["path"]) == ship_hash:
+                    print("  [KEEP]  %s (yours; edited since the last install, the bundle has not changed it)" % f["path"])
+                    kept += 1
+                    outcome[f["path"]] = ("kept", carry)
+                    continue
+                if not dry_run:
+                    with open(dest + ".new", "wb") as fh:
+                        fh.write(data)
+                msg = "%s: edited by hand since the last install (sha differs from the recorded baseline)" % f["path"]
+                print("  [CONFLICT] %s" % msg)
+                print("             kept yours; shipped copy is %s.new" % f["path"])
+                conflicts.append(msg); kept += 1
+                outcome[f["path"]] = ("conflict", carry)
                 continue
-            if not dry_run:
-                with open(dest + ".new", "wb") as fh:
-                    fh.write(data)
-            msg = "%s: edited by hand since the last install (sha differs from the recorded baseline)" % f["path"]
-            print("  [CONFLICT] %s" % msg)
-            print("             kept yours; shipped copy is %s.new" % f["path"])
-            conflicts.append(msg); kept += 1
-            outcome[f["path"]] = ("conflict", carry)
-            continue
+            if force:
+                # Never silent (C10): name the file and the release its bytes came from.
+                print("  [STALE] %s (an older shipped copy -- %s; not a hand edit, replaced with the shipped one)" % (f["path"], stale_from))
+                stale_replaced.append(f["path"])
 
         if not force:
             print("  [SKIP] %s (exists; use --force to overwrite)" % f["path"]); skipped += 1
@@ -847,6 +939,10 @@ if _pp_rules is not None and (len(_pp_rules["deny"]) + len(_pp_rules["ask"])) > 
 # whole point of this pass is that some files were deliberately NOT updated.
 print("")
 print("[summary] written=%d  merged=%d  kept=%d  skipped=%d  conflicted=%d  unchanged=%d" % (written, merged, kept, skipped, len(conflicts), unchanged))
+if stale_replaced:
+    print("[summary] %d older shipped copy(ies) replaced -- each was byte-identical to an earlier release (release index), not a hand edit:" % len(stale_replaced))
+    for s in stale_replaced:
+        print("  - %s" % s)
 if merges:
     print("[summary] merged in place -- your fields survived:")
     for m in merges:

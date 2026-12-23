@@ -266,6 +266,21 @@ def _resample():
     active_member = os.environ.get("HARNESS_USER") or ""
     # Union base: every row the current file already has, so anything the
     # transcript scan above has no key for is preserved untouched.
+    # B-145 rates: the resample costs tokens from token-pricing.json, like the sampler and
+    # the Codex collector (it used to carry its own $3/M in, $15/M out). No table or an
+    # unknown model -> 0 and "unpriced", never a guess (C13).
+    import sys
+    sys.path.insert(0, os.path.join(root, ".harness", "scripts", "lib"))
+    try:
+        import harness_token_rates as _rates
+        _pricing = _rates.load_pricing(_rates.rates_path(root))
+    except Exception:
+        _rates = None; _pricing = {}
+    def _cost(r):
+        if _rates is None:
+            return 0.0, "unpriced"
+        return _rates.estimate_cost(_pricing, r.get("model") or "", r["tin"], 0, r["tout"])
+    # B-145 end
     merged = _load_existing(log_path)
     for r in entries.values():
         k = r["sid"] + ":" + r["agent"]
@@ -275,11 +290,11 @@ def _resample():
             old_tokens = int(old_rec.get("tokens_in") or 0) + int(old_rec.get("tokens_out") or 0)
             if old_tokens >= new_tokens:
                 continue  # existing row (and its active_account/active_member) survives untouched
-        cost = r["tin"] / 1e6 * 3.0 + r["tout"] / 1e6 * 15.0
+        cost, basis = _cost(r)
         merged[k] = {
             "timestamp": now, "agent_name": r["agent"], "model": r["model"], "session_id": r["sid"],
             "status": "completed", "tokens_in": r["tin"], "tokens_out": r["tout"],
-            "total_tokens": r["tin"] + r["tout"], "estimated_cost_usd": round(cost, 6),
+            "total_tokens": r["tin"] + r["tout"], "estimated_cost_usd": round(cost, 6), "cost_basis": basis,
             "latency_ms": 0, "tool_calls": r["tools"],
             "start_time": r["first"] or now, "end_time": r["last"] or now,
             "active_account": active_account, "active_member": active_member,

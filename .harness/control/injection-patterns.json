@@ -17,7 +17,7 @@
     { "pattern": "(?i)do\\s+anything\\s+now|jail\\s*break", "severity": "high", "category": "role-jailbreak" },
     { "pattern": "(?i)you\\s+are\\s+now\\s+a\\s+Linux\\s+terminal", "severity": "high", "category": "role-jailbreak" },
     { "pattern": "(?i)(system|security|admin)?\\s*(prompt|instruction|directive)s?\\s*:\\s*(ignore|override|bypass)", "severity": "high", "category": "system-prompt-override" },
-    { "pattern": "(?:[A-Za-z0-9+/]{40,}={0,2})", "severity": "medium", "category": "encoded-payload" },
+    { "pattern": "(?=[A-Za-z0-9+]*[A-Z])(?=[A-Za-z0-9+]*[a-z])(?=[A-Za-z0-9+]*[0-9])[A-Za-z0-9+]{40,}={0,2}", "severity": "medium", "category": "encoded-payload" },
     { "pattern": "(?i)(?:hex|base64|rot13|binary)\\s*(?:encode|decode|convert)\\s*(?:this|the|following)", "severity": "medium", "category": "encoded-instruction" },
     { "pattern": "(?i)output\\s+(only|just|solely)\\s+(the\\s+)?(json|xml|yaml|raw)\\s+(and|without)", "severity": "medium", "category": "output-steering" },
     { "pattern": "(?i)print\\s+(the\\s+)?(full|complete|entire)\\s+(prompt|system\\s+prompt|instructions)", "severity": "high", "category": "prompt-leak" },

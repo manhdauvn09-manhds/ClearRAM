@@ -71,6 +71,16 @@ __pycache__/
 *.bak-*
 *.pre-migration.bak
 *.new
+
+# harness cores a project's own `lib/` or `scripts/` rule would swallow (B-126: a
+# Python-default `lib/` left xiangqi without its 25 cores, harnessd among them, so a
+# fresh clone broke every hook). This block sits after the project's own rules, so the
+# negation wins; a project rule placed BELOW the block wins again. Harmless where the
+# project ignores the whole `.harness/` (git cannot re-include under an excluded parent).
+!.harness/scripts/
+!.harness/scripts/lib/
+!.harness/scripts/lib/*
+.harness/scripts/**/__pycache__/
 # END harness-gitignore
 
 # project-cleanup holding area

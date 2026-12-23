@@ -20,10 +20,12 @@ param(
 $Lib = Join-Path $PSScriptRoot "..\lib\harness_handoff_gen.py"
 if (-not (Test-Path -LiteralPath $Lib)) { Write-Host "[handoff] missing $Lib"; exit 1 }
 $py = $null
-foreach ($n in @("python", "python3", "py")) {
-    $c = Get-Command $n -ErrorAction SilentlyContinue
-    if ($c) { $py = $c.Source; break }
-}
+# Get-HarnessPython: a python that is not the Microsoft Store stub (B-127).
+$HarnessPyLib = Join-Path $PSScriptRoot "lib-python.ps1"
+if (Test-Path -LiteralPath $HarnessPyLib) { . $HarnessPyLib }
+if (-not (Get-Command Get-HarnessPython -ErrorAction SilentlyContinue)) { function Get-HarnessPython { param([string[]]$Names = @('python', 'python3')) foreach ($n in $Names) { $c = Get-Command $n -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1; if ($c) { return $c } }; return $null } }
+$c = Get-HarnessPython @('python', 'python3', 'py')
+if ($c) { $py = $c.Source }
 if (-not $py) { Write-Host "[handoff] no python on PATH"; exit 1 }
 if (-not $Root) { $Root = (Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $PSScriptRoot))) }
 $a = @($Command, $Root)

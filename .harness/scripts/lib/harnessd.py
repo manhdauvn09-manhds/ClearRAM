@@ -55,7 +55,7 @@ from queue import Empty, Full, Queue
 import urllib.error
 import urllib.request
 
-VERSION = "0.3.3"   # 0.3.3 (23-11): H1 policy root from the granted folder, H2 /shutdown secret + no browser requests
+VERSION = "0.3.6"   # 0.3.6 (20-12): B-143 an unreadable policy file keeps its last good value and is logged once; 0.3.5 (13-12): B-135 works beside an older harness_sensitivity.py; a failed F2 step warns
 HANDOVER_WAIT_S = 20.0
 HERE = os.path.dirname(os.path.abspath(__file__))
 if HERE not in sys.path:
@@ -238,11 +238,37 @@ class RootPolicy:
                 return hit[1]
         try:
             val = loader(path) if m is not None else None
-        except Exception:  # noqa: BLE001 -- a broken policy file never bricks the shell
-            val = None
+        except Exception as e:  # noqa: BLE001 -- a broken policy file never bricks the shell
+            # B-143: it must not switch its layer off either. Keep the last value that
+            # loaded, and say so ONCE per version of the file (the mtime is cached, so the
+            # next call returns from the cache without loading or logging again).
+            if hit is not None and hit[1] is not None:
+                val = hit[1]
+                kept = "the last good value stays in force"
+            else:
+                val = None
+                kept = "no earlier value to keep -- this layer is OFF until the file is fixed"
+            hook_error(self.root, "policy file %s is unreadable (%s: %s); %s"
+                       % (os.path.relpath(path, self.root).replace("\\", "/"), type(e).__name__, str(e)[:160], kept))
         with self._lock:
             self._cache[key] = (m, val)
         return val
+
+    def baseline_patterns(self):
+        """B-133: bundle-owned spellings of the destructive commands (command-deny-baseline.json),
+        applied IN ADDITION to the project's own patterns. Missing or unreadable file -> none,
+        like every other optional layer; the project's patterns still enforce."""
+        def load(p):
+            pats = []
+            with open(p, encoding="utf-8-sig") as f:
+                data = json.load(f) or {}
+            for e in data.get("patterns") or []:
+                try:
+                    pats.append(("baseline:%s" % e["id"], re.compile(e["pattern"])))
+                except (re.error, KeyError, TypeError):
+                    continue  # fail-open per pattern, the rest still enforce
+            return pats
+        return self._cached("deny-baseline", os.path.join(self.H, "control", "command-deny-baseline.json"), load) or []
 
     def deny_patterns(self):
         def load(p):
@@ -659,6 +685,24 @@ def _pdp_consult(root, pol, tool, short, command, payload, warnings):
     return str(d.get("decision") or ""), str(d.get("reason") or ""), str(d.get("approval_id") or "")
 
 
+def _rel_to_root(target, root):
+    """B-135: `sens.rel_to_root` when the installed harness_sensitivity.py has it, the same
+    rule inline when it does not. A partial install keeps an older harness_sensitivity.py
+    (conflict) beside this file; calling the missing helper raised inside the fail-open
+    `except` and switched self-protect off for that project (24hHotnewsAI, 12-12-2026)."""
+    fn = getattr(sens, "rel_to_root", None)
+    if fn is not None:
+        return fn(target, root)
+    import posixpath
+    t = posixpath.normpath(str(target).replace("\\", "/"))
+    r = posixpath.normpath(str(root).replace("\\", "/")).rstrip("/")
+    if t.lower() == r.lower():
+        return ""
+    if r and t.lower().startswith(r.lower() + "/"):
+        return t[len(r) + 1:]
+    return t[2:] if t.startswith("./") else t
+
+
 def evaluate_pre(root, payload):
     """The PreToolUse verdict for one hook payload. Pure except for the PDP/F2 network
     calls the shipped guards also make. Returns a dict:
@@ -679,7 +723,7 @@ def evaluate_pre(root, payload):
 
     # 1) H4 command deny patterns (risk-policy.yaml)
     if command:
-        for pat, rx in pol.deny_patterns():
+        for pat, rx in list(pol.deny_patterns()) + list(pol.baseline_patterns()):
             try:
                 hit = rx.search(command)
             except Exception:  # noqa: BLE001
@@ -757,9 +801,9 @@ def evaluate_pre(root, payload):
                     target = str(tool_input[k])
                     break
             if target:
-                rel = target
-                if target.lower().startswith(root.lower()):
-                    rel = target[len(root):].lstrip("\\/")
+                # B-134: not a raw prefix test -- `E:/proj/.harness/...` must score like
+                # `E:\proj\.harness\...`, or the anchored self-protect globs never match.
+                rel = _rel_to_root(target, root)
                 delta, rid, why_rule = sens.match(rel, s["rules"])
                 score = sens.BASE_FILE_WRITE + delta
                 tier = sens.tier_of(score, s["tiers"])
@@ -778,8 +822,12 @@ def evaluate_pre(root, payload):
                         else:
                             why += " Khong hoi duoc Portal (%s) - giu nguyen chan." % portal.get("reason", "")
                     return deny(why, "sensitivity:%s" % rid, cmd=rel)
-    except Exception:  # noqa: BLE001
-        pass
+    except Exception as e:  # noqa: BLE001
+        # B-135: still fail-open (C10), never silent (C12/C14) -- a daemon that skips the
+        # sensitivity check must say it did, or a broken install reads as coverage.
+        warnings.append("[harness] F2 sensitivity check did not run (%s: %s) -- this write was NOT "
+                        "checked against sensitive-paths / self-protect. Run harness doctor."
+                        % (type(e).__name__, str(e).split("\n")[0][:160]))
 
     return {"decision": "allow", "reason": "", "warnings": warnings, "tool": tool}
 

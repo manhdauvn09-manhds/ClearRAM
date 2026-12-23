@@ -29,6 +29,10 @@ param(
 # line of a .jsonl becomes unparseable to any reader doing json.loads per line
 # (od -c shows 357 273 277 before the opening brace). Reported from a consuming
 # project whose test-reports.jsonl could not be read back.
+# Get-HarnessPython: a python that is not the Microsoft Store stub (B-127).
+$HarnessPyLib = Join-Path $PSScriptRoot "lib-python.ps1"
+if (Test-Path -LiteralPath $HarnessPyLib) { . $HarnessPyLib }
+if (-not (Get-Command Get-HarnessPython -ErrorAction SilentlyContinue)) { function Get-HarnessPython { param([string[]]$Names = @('python', 'python3')) foreach ($n in $Names) { $c = Get-Command $n -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1; if ($c) { return $c } }; return $null } }
 function Add-JsonLine([string]$Path, [string]$Line) {
     $enc = New-Object System.Text.UTF8Encoding($false)
     $dir = Split-Path -Parent $Path
@@ -49,7 +53,7 @@ $Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 if (-not (Test-Path $Tel)) { New-Item -ItemType Directory -Path $Tel -Force | Out-Null }
 
 # --- read required suites + their commands from policy (python for robust YAML) ---
-$py = (Get-Command python3 -ErrorAction SilentlyContinue); if (-not $py) { $py = Get-Command python -ErrorAction SilentlyContinue }
+$py = Get-HarnessPython @('python3', 'python')
 $suitesJson = "{}"
 if ($py -and (Test-Path $Policy)) {
     $suitesJson = @"
@@ -65,6 +69,13 @@ $names = @($suites.PSObject.Properties.Name)
 if ($names.Count -eq 0) { Write-Warning "[release] No regression_suites_required in casan-policies -- nothing to run."; }
 
 $now = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
+# Suite commands go to cmd.exe as plain strings starting with `python`; with the Microsoft Store
+# stub first on PATH (B-127) cmd ran the stub and the gate saw no result. Same fix as harness-eval.
+$pyForSuites = Get-HarnessPython @('python', 'python3')
+if ($pyForSuites -and $pyForSuites.Source) {
+    $pyDir = Split-Path -Parent $pyForSuites.Source
+    if ($pyDir -and (($env:PATH -split ';')[0] -ne $pyDir)) { $env:PATH = $pyDir + ';' + $env:PATH }
+}
 $allGreen = $true
 foreach ($s in $names) {
     $cmd = $suites.$s
@@ -122,8 +133,7 @@ if ((Test-Path $cfgFile)) {
         $PortalBlocked = "portal_url is not https:// (plain http only to a loopback host)"
     }
     $AuthLib = Join-Path $PSScriptRoot "..\lib\harness_checkout_facts.py"
-    $pyc = Get-Command python -ErrorAction SilentlyContinue
-    if (-not $pyc) { $pyc = Get-Command python3 -ErrorAction SilentlyContinue }
+    $pyc = Get-HarnessPython
     if ($pyc -and (Test-Path $AuthLib) -and -not $PortalBlocked) {
         try {
             $aj = (& $pyc.Source $AuthLib --auth $HarnessRoot $PU 2>$null) -join ""

@@ -195,17 +195,49 @@ def _ci_state(root):
     jobs = s.get("jobs") or {}
     note = (" (%s)" % s["_note"]) if s.get("_note") else ""
     if s.get("verdict") == "pass":
-        return "pass", ("server CI on %s for %s: %d job(s) pass [source %s]%s; GitHub: %s"
-                        % (s.get("host", "?"), str(s.get("sha", ""))[:12], len(jobs), s["_path"], note, detail))
+        skipped = sum(int(r.get("skipped") or 0) for r in jobs.values() if isinstance(r, dict))
+        skip_note = (", %d test(s) skipped on that host (the Windows-only ones do not run there)" % skipped) if skipped else ""
+        return "pass", ("server CI on %s for %s: %d job(s) pass%s [source %s]%s; GitHub: %s"
+                        % (s.get("host", "?"), str(s.get("sha", ""))[:12], len(jobs), skip_note, s["_path"], note, detail))
     failed = [n for n, r in jobs.items() if isinstance(r, dict) and r.get("status") == "fail"]
     return "fail", ("server CI on %s for HEAD %s FAILED: %s [source %s]; GitHub: %s"
                     % (s.get("host", "?"), str(s.get("sha", ""))[:12], ", ".join(failed) or "verdict fail", s["_path"], detail))
 
 
+_HARNESS_WF_FILENAMES = ("tests.yml", "harness-gate.yml")
+_HARNESS_WF_MARKERS = ("harness_policy_check", "harness_doctor", "harness_redteam",
+                       "harness-eval", "harness_golden", "tests/doctor", "tests/policy",
+                       ".harness/scripts")
+
+
+def _harness_workflow_names(root):
+    """Display names (`name:`) of the workflows that run a harness suite -- the same files
+    the `ci gates` check counts. A workflow with no `name:` is known to GitHub by its path."""
+    names = []
+    wf = os.path.join(root, ".github", "workflows")
+    if not os.path.isdir(wf):
+        return names
+    for f in sorted(os.listdir(wf)):
+        if not f.endswith((".yml", ".yaml")):
+            continue
+        try:
+            with open(os.path.join(wf, f), encoding="utf-8-sig", errors="replace") as fh:
+                body = fh.read()
+        except OSError:
+            continue
+        if f not in _HARNESS_WF_FILENAMES and not any(m in body for m in _HARNESS_WF_MARKERS):
+            continue
+        m = re.search(r"(?m)^name:[ \t]*(.+?)[ \t]*$", body)
+        names.append(m.group(1).strip("'\"") if m else ".github/workflows/" + f)
+    return names
+
+
 def _ci_last_run(root):
     """-> (state, detail). state ∈ pass | fail | none | unknown.
 
-    Asks `gh` for the most recent workflow run. Four outcomes, kept apart
+    Asks `gh` for the most recent run OF A HARNESS WORKFLOW (B-144: it used to take the
+    newest run of any workflow, and a green Dependabot run stood in for the gate) and
+    names the commit that run was for. Four outcomes, kept apart
     because three of them get confused constantly:
 
       pass     a run completed successfully — the gate is proven to work
@@ -228,8 +260,8 @@ def _ci_last_run(root):
         return "unknown", "gh is not installed"
     try:
         p = subprocess.run(
-            [gh, "run", "list", "--limit", "1",
-             "--json", "conclusion,status,name,createdAt,headBranch"],
+            [gh, "run", "list", "--limit", "40",
+             "--json", "conclusion,status,name,workflowName,createdAt,headBranch,headSha"],
             cwd=root, capture_output=True, text=True, timeout=6,
         )
     except Exception as e:
@@ -248,14 +280,35 @@ def _ci_last_run(root):
         return "unknown", "gh returned output that is not JSON"
     if not runs:
         return "none", "no workflow runs"
+    names = _harness_workflow_names(root)
+    if names:
+        mine = [r for r in runs if (r.get("workflowName") or r.get("name")) in names]
+        if not mine:
+            r = runs[0]
+            return "none", ("no run of %s among the last %d runs (the newest is '%s', %s, which is not the gate)"
+                            % (" / ".join(names), len(runs), r.get("workflowName") or r.get("name") or "?",
+                               (r.get("createdAt") or "")[:16]))
+        runs = mine
+    runs = sorted(runs, key=lambda r: r.get("createdAt") or "", reverse=True)
     r = runs[0]
     when = (r.get("createdAt") or "")[:16]
-    who = "%s on %s" % (r.get("name") or "?", r.get("headBranch") or "?")
+    who = "%s on %s" % (r.get("workflowName") or r.get("name") or "?", r.get("headBranch") or "?")
+    sha = (r.get("headSha") or "")
+    head = _git_head(root)
+    if not sha:
+        what = ""
+    elif head and sha == head:
+        what = " for HEAD %s" % sha[:7]
+    elif head:
+        what = (" for %s, not HEAD %s (no run for HEAD: a commit outside the workflow's path "
+                "filter starts none)" % (sha[:7], head[:7]))
+    else:
+        what = " for %s" % sha[:7]
     if r.get("status") != "completed":
-        return "unknown", "latest run (%s, %s) is still %s" % (who, when, r.get("status"))
+        return "unknown", "latest run (%s, %s)%s is still %s" % (who, when, what, r.get("status"))
     if r.get("conclusion") == "success":
-        return "pass", "latest run %s succeeded (%s)" % (who, when)
-    return "fail", "latest run %s concluded '%s' (%s)" % (who, r.get("conclusion"), when)
+        return "pass", "latest run %s succeeded (%s)%s" % (who, when, what)
+    return "fail", "latest run %s concluded '%s' (%s)%s" % (who, r.get("conclusion"), when, what)
 
 
 def _default_branch(root):
@@ -872,10 +925,8 @@ def run(root, ci=False):
     # matching is what finds a gate somebody wrote themselves. Recognising only
     # the first is what made this repo's policy-ci.yml -- eight jobs running the
     # harness suites -- report as "no harness workflows installed".
-    HARNESS_FILENAMES = ("tests.yml", "harness-gate.yml")
-    HARNESS_MARKERS = ("harness_policy_check", "harness_doctor", "harness_redteam",
-                       "harness-eval", "harness_golden", "tests/doctor", "tests/policy",
-                       ".harness/scripts")
+    HARNESS_FILENAMES = _HARNESS_WF_FILENAMES
+    HARNESS_MARKERS = _HARNESS_WF_MARKERS
     harness_wf = []
     if os.path.isdir(wf):
         for f in sorted(os.listdir(wf)):
@@ -1575,6 +1626,17 @@ def run(root, ci=False):
                     "git, which tracks .harness/. Re-install the bundle, then COMMIT it, or the next "
                     "checkout restores the old copy again%s."
                     % (drifted, checked, version, ", ".join(examples), note))
+            elif [p for p in unresolved if p.startswith(".harness/scripts/")]:
+                # B-137: the guard's own code is two versions. 24hHotnewsAI 12-12-2026 kept an
+                # older harness_sensitivity.py beside the new harnessd.py; the daemon called a
+                # helper the old file lacked and its sensitivity step failed open, silently.
+                guard = [p for p in unresolved if p.startswith(".harness/scripts/")]
+                yield FAIL, "bundle integrity", (
+                    "the v%s install is PARTIAL and %d of the files it did NOT apply are the guard's own "
+                    "code (%s). The hooks now run a mix of two versions: a step that calls something "
+                    "the older file lacks can fail open with no error. Compare each with its <file>.new, "
+                    "adopt the shipped copy unless the project really changed it, and re-install%s."
+                    % (version, len(guard), _names(guard), note))
             elif unresolved:
                 yield WARN, "bundle integrity", (
                     "the v%s install is PARTIAL: %d file(s) were not applied%s. The %d installed "
@@ -1587,6 +1649,77 @@ def run(root, ci=False):
                     (" (%d empty/unhashed file(s) not compared)" % unverifiable) if unverifiable else "")
         except Exception as e:
             yield WARN, "bundle integrity", "could not verify bundle files: %s" % e
+
+    # B-146: is the guard daemon there? The hooks are http calls to it; when it is down the
+    # tool call goes ahead unchecked and no other check here would notice.
+    port = _daemon_hook_port(root)
+    if port:
+        if ci:
+            yield INFO, "guard daemon", "not checkable on a CI runner: harnessd runs on a developer machine (port %d)." % port
+        else:
+            h = _daemon_health(port)
+            disk = _daemon_disk_version(root)
+            if not h:
+                yield WARN, "guard daemon", (
+                    "harnessd does not answer on loopback port %d. The PreToolUse/PostToolUse hooks are http "
+                    "calls to it: while it is down, the tool calls of an open Claude Code session are not being "
+                    "checked. SessionStart starts it; to start it now: `python .harness/scripts/lib/harnessd.py ensure`."
+                    % port)
+            elif disk and _vt(h.get("version")) < _vt(disk):
+                yield WARN, "guard daemon", (
+                    "harnessd on port %d runs v%s but the file on disk is v%s -- the newer rules are not in "
+                    "force until it restarts (it restarts itself on the next SessionStart)."
+                    % (port, h.get("version"), disk))
+            else:
+                yield OK, "guard daemon", "harnessd v%s answers on loopback port %d (%s pre-tool calls, %s denied since it started)." % (
+                    h.get("version", "?"), port, (h.get("counts") or {}).get("pre", "?"), (h.get("counts") or {}).get("deny", "?"))
+
+
+_LOOPBACK = ".".join(["127", "0", "0", "1"])
+
+
+def _daemon_hook_port(root):
+    """The port the PreToolUse http hook in .claude/settings.json points at, or 0 when the
+    hooks are not http calls to a local daemon (older wiring: nothing to ask)."""
+    try:
+        with open(os.path.join(root, ".claude", "settings.json"), encoding="utf-8-sig") as f:
+            cfg = json.load(f)
+    except (OSError, ValueError):
+        return 0
+    prefix = "http://%s:" % _LOOPBACK
+    for group in ((cfg.get("hooks") or {}).get("PreToolUse") or []):
+        for h in (group.get("hooks") or []):
+            url = str(h.get("url") or "")
+            if h.get("type") == "http" and url.startswith(prefix):
+                m = re.match(r"^(\d+)/hook/", url[len(prefix):])
+                if m:
+                    return int(m.group(1))
+    return 0
+
+
+def _daemon_health(port):
+    try:
+        import urllib.request
+        with urllib.request.urlopen("http://%s:%d/health" % (_LOOPBACK, int(port)), timeout=1.5) as r:
+            return json.loads(r.read().decode("utf-8"))
+    except Exception:  # noqa: BLE001 -- down, refused, slow: all "does not answer"
+        return None
+
+
+def _daemon_disk_version(root):
+    try:
+        with open(os.path.join(root, ".harness", "scripts", "lib", "harnessd.py"), encoding="utf-8-sig") as f:
+            m = re.search(r'(?m)^VERSION = "([0-9.]+)"', f.read(8000))
+        return m.group(1) if m else ""
+    except OSError:
+        return ""
+
+
+def _vt(v):
+    try:
+        return tuple(int(x) for x in str(v or "0").split("."))
+    except ValueError:
+        return (0,)
 
 
 def as_json(root, ci=False):

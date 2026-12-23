@@ -29,6 +29,8 @@ Một bản duy nhất (C15). Các bản 2026-10-10.4 / 2026-10-11.1 / 2026-10-1
 
 **Office 2026-11-26** — operator chạy `docs/security/Update-Office.ps1` (local); đo `VersionToReport` 16.0.20625.20108 → 16.0.20625.20142. Bản vá CVE Outlook KEV cho Current Channel là 2610 build 20527.20196 (nguồn thứ cấp) → đã vá; report local mục 6 cập nhật.
 
+**Harness 2026-12-23** — bundle standard-governance 1.8.36 → 1.8.45 (cài 2026-12-21, harnessd đang chạy v0.3.6 cổng 47631) commit riêng, gồm `command-deny-baseline.json` + schema, `lib-python.ps1` mới, khối `.gitignore` giữ `.harness/scripts/lib/`. Đo 23/12: harness doctor 16 OK / 2 WARN / 1 FAIL; bundle integrity 103 script khớp receipt v1.8.45; harness-eval policy-ci 64/1/2 skip, red-team 13/13, golden 62/62. FAIL doctor (tech_stack unknown) và FAIL policy-ci H1:pointer-store (thiếu srs_path/spec_path) có từ trước bản này (test-reports.jsonl đã 64/1 từ 17/12): context-build chỉ dò file manifest/`SRS*.md`, dự án PowerShell không có. Checks plan/clean-data 18/18/memory-design 13/13/runtime-policies 9/9 PASS; không chạy `tests/Run-Tests.ps1` (bản cập nhật không đụng app).
+
 **Harness 2026-11-25** — bundle standard-governance 1.8.36 / harnessd 0.3.3 (HarnessAIToolKIT release c32bb41) commit vào repo; `harnessd.py` khớp SHA1 nguồn toolkit (d1ad936…), `tests/policy/test_harnessd_root_and_shutdown.py` của toolkit 7/7 pass; untrack 12 file telemetry/ledger/context (vẫn trên đĩa). Đã gộp `.new`: `casan-policies.yaml` (+worktrees/write_scope/daemon port 47631, không mất dòng nào) và `token-pricing.json` (+model 5.5) lấy bản mới, pass schema; `contracts/project.yaml` giữ bản dự án. Checks plan/clean-data/memory-design/runtime-policies PASS 25/11.
 
 ## NEXT
@@ -38,7 +40,8 @@ Một bản duy nhất (C15). Các bản 2026-10-10.4 / 2026-10-11.1 / 2026-10-1
 
 ## OPEN
 
-- `docs/security/` (report + Harden-RdpSmb.ps1) chỉ ở local. until: operator chọn giữ local hoặc commit.
+- Harness context H1 FAIL (tech_stack unknown, thiếu srs_path/spec_path). until: thêm `srs_candidates`/`spec_candidates` (và stack) vào `casan-policies.yaml` trỏ tài liệu thật của dự án, doctor + policy-ci hết FAIL. Cũng còn WARN `agent-config.yaml` là mẫu Node/Vitest. until: chỉnh theo stack PowerShell.
+- `docs/security/` (report + Harden-RdpSmb.ps1 + Update-Office.ps1) chỉ ở local. until: operator chọn giữ local hoặc commit.
 - Security log (4624/4625) chưa đọc được (cần admin). until: operator chạy kiểm Security log elevated (Get-WinEvent Security 4624 type 10 / 4625, 72h).
 - Shortcut Desktop (source + portable) chưa launch thử. until: user mở GUI từ từng shortcut và xác nhận.
 - Trace readiness ở vị trí mới chưa có. until: chạy Verify-Readiness (NEXT 3) và có `artifacts\readiness-*\readiness.json` mới.

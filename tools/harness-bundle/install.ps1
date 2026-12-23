@@ -82,6 +82,29 @@ function ConvertTo-LfBytes([byte[]]$Bytes) {
     return ,($lat.GetBytes($lat.GetString($Bytes).Replace("`r`n", "`n")))
 }
 
+# sha256 the way the release index states it (harness_fingerprint.normalise): leading
+# UTF-8 BOM(s) stripped; CRLF -> LF unless the bytes hold a NUL (binary keeps its bytes).
+function Get-IndexHash([byte[]]$Bytes) {
+    if ($null -eq $Bytes -or $Bytes.Length -eq 0) { return "" }
+    $start = 0
+    while ($Bytes.Length -ge ($start + 3) -and $Bytes[$start] -eq 0xEF -and $Bytes[$start + 1] -eq 0xBB -and $Bytes[$start + 2] -eq 0xBF) { $start += 3 }
+    if ($Bytes.Length -eq $start) { return "" }
+    $lat = [System.Text.Encoding]::GetEncoding(28591)
+    $text = $lat.GetString($Bytes, $start, $Bytes.Length - $start)
+    if ($text.IndexOf([char]0) -lt 0) { $text = $text.Replace("`r`n", "`n") }
+    return (Sha256HexOf $lat.GetBytes($text))
+}
+
+# The release names a release index lists, in order ("" entries dropped).
+function Get-IndexVersionNames($IndexObj) {
+    $names = @()
+    foreach ($v in @($IndexObj.versions)) {
+        $n = if ($v -is [string]) { $v } else { "$($v.version)" }
+        if ($n) { $names += $n }
+    }
+    return ,$names
+}
+
 function Test-BytesEqual([byte[]]$A, [byte[]]$B) {
     if ($null -eq $A) { $A = [byte[]]@() }
     if ($null -eq $B) { $B = [byte[]]@() }
@@ -766,6 +789,63 @@ function Resolve-BundleDest {
     return $dest
 }
 
+# --- B-138: an OLDER SHIPPED copy of a bundle file is not a hand edit ---------------
+# A project that tracks .harness in git but does not commit install results gets its
+# working tree put back to older harness files (a checkout, a re-clone), while the
+# receipt keeps the hashes of the newer ones. "Disk differs from the baseline" then
+# reads as hand-edited: the file is KEPT when the bundle did not change it (receipt
+# `complete`, file releases behind, nothing says so) and a CONFLICT when it did
+# (receipt `partial`, on every release). 24hHotnewsAI, 15-12: 23 files, 11 of them the
+# guard's own code. The bundle ships the proof that tells the two apart -- the release
+# index holds the normalised sha256 of every copy of every file any release shipped.
+# Equal to one of those = an old shipped copy, replaced. Equal to none = an edit, kept.
+# The index is read from THIS BUNDLE, never from disk: the disk copy may itself be old.
+$IndexPath = ".harness/control/release-index.json"
+$staleIndex = @{}            # path -> @{ normalised sha256 -> "releases that shipped it" }
+$shipIndexVersions = $null   # release names of the shipped index, in order
+$staleReplaced = @()
+$idxEntry = @($bundle.files | Where-Object { $_.path -eq $IndexPath }) | Select-Object -First 1
+if ($idxEntry) {
+    try {
+        $idxText = [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($idxEntry.b64)).TrimStart([char]0xFEFF)
+        $idxObj = $idxText | ConvertFrom-Json -ErrorAction Stop
+        if ($null -eq $idxObj -or $null -eq $idxObj.files -or $null -eq $idxObj.versions) { throw "it has no files/versions" }
+        foreach ($p in $idxObj.files.PSObject.Properties) {
+            $m = @{}
+            foreach ($e in @($p.Value)) { if ($e.sha256) { $m["$($e.sha256)"] = (@($e.versions) -join ", ") } }
+            $staleIndex[$p.Name] = $m
+        }
+        $shipIndexVersions = Get-IndexVersionNames $idxObj
+    } catch {
+        # C13: say the check did not run; do not guess. Behaviour is then the old one.
+        $staleIndex = @{}; $shipIndexVersions = $null
+        Write-Output "[index] the release index in this bundle is not usable ($($_.Exception.Message)) -- an older shipped copy cannot be told from a hand edit in this run; such files are kept, as before"
+    }
+}
+
+# "" when the bytes are not provably an older shipped copy of this path, else the
+# release(s) that shipped them. The index does not list its own hashes (it describes
+# releases, so it cannot be part of one); an older copy of the index is recognised by
+# content -- it parses, and its release list is a prefix of the shipped one's.
+function Get-StaleShippedLabel([string]$RelPath, [byte[]]$DiskBytes) {
+    if ($null -eq $DiskBytes -or $DiskBytes.Length -eq 0) { return "" }
+    if ($RelPath -eq $IndexPath) {
+        if ($null -eq $shipIndexVersions -or @($shipIndexVersions).Count -eq 0) { return "" }
+        try {
+            $old = [System.Text.Encoding]::UTF8.GetString($DiskBytes).TrimStart([char]0xFEFF) | ConvertFrom-Json -ErrorAction Stop
+            if ($null -eq $old -or $null -eq $old.files -or $null -eq $old.versions) { return "" }
+            $names = Get-IndexVersionNames $old
+            if (@($names).Count -eq 0 -or @($names).Count -gt @($shipIndexVersions).Count) { return "" }
+            for ($i = 0; $i -lt @($names).Count; $i++) { if ($names[$i] -cne $shipIndexVersions[$i]) { return "" } }
+            return "an index of releases up to $($names[@($names).Count - 1])"
+        } catch { return "" }
+    }
+    if (-not $staleIndex.ContainsKey($RelPath)) { return "" }
+    $ih = Get-IndexHash $DiskBytes
+    if ($ih -and $staleIndex[$RelPath].ContainsKey($ih)) { return "release $($staleIndex[$RelPath][$ih])" }
+    return ""
+}
+
 $written = 0; $skipped = 0; $kept = 0; $merged = 0; $conflicts = @(); $merges = @()
 foreach ($f in $bundle.files) {
     $dest = Resolve-BundleDest -Root $TargetDir -RelPath $f.path
@@ -928,25 +1008,37 @@ foreach ($f in $bundle.files) {
         if ($prevHashes.ContainsKey($f.path) -and $diskHash -and $prevHashes[$f.path] -and
             $diskHash -ne $prevHashes[$f.path] -and $diskNorm -ne $prevHashes[$f.path] -and
             $diskLf -ne $prevHashes[$f.path]) {
-            # Hand-edited. If the bundle has not moved on since the last run there is
-            # nothing to adopt: keep the edit, no .new, no conflict. (Not when the
-            # last run already left this file in conflict -- the receipt's shipped
-            # hash then names the copy that was REFUSED, so "unchanged" would be
-            # measured against the very bytes the edit is in conflict with.)
-            if ($prevState[$f.path] -ne "conflict" -and $prevShip[$f.path] -and $prevShip[$f.path] -eq $shipHash) {
-                Write-Output "  [KEEP]  $($f.path) (yours; edited since the last install, the bundle has not changed it)"
+            # Differs from the baseline -- but is it an edit? Bytes some earlier
+            # release shipped are an old copy, not an edit (B-138): nothing of the
+            # project's to protect, so the file goes on to the ordinary overwrite
+            # below (and, without -Force, to the ordinary SKIP).
+            $staleFrom = Get-StaleShippedLabel $f.path $diskBytes
+            if (-not $staleFrom) {
+                # Hand-edited. If the bundle has not moved on since the last run there is
+                # nothing to adopt: keep the edit, no .new, no conflict. (Not when the
+                # last run already left this file in conflict -- the receipt's shipped
+                # hash then names the copy that was REFUSED, so "unchanged" would be
+                # measured against the very bytes the edit is in conflict with.)
+                if ($prevState[$f.path] -ne "conflict" -and $prevShip[$f.path] -and $prevShip[$f.path] -eq $shipHash) {
+                    Write-Output "  [KEEP]  $($f.path) (yours; edited since the last install, the bundle has not changed it)"
+                    $kept++
+                    $outcome[$f.path] = @{ State = "kept"; Base = $carry }
+                    continue
+                }
+                if (-not $DryRun) { [System.IO.File]::WriteAllBytes("$dest.new", $bytes) }
+                $msg = "$($f.path): edited by hand since the last install (sha differs from the recorded baseline)"
+                Write-Output "  [CONFLICT] $msg"
+                Write-Output "             kept yours; shipped copy is $($f.path).new"
+                $conflicts += $msg
                 $kept++
-                $outcome[$f.path] = @{ State = "kept"; Base = $carry }
+                $outcome[$f.path] = @{ State = "conflict"; Base = $carry }
                 continue
             }
-            if (-not $DryRun) { [System.IO.File]::WriteAllBytes("$dest.new", $bytes) }
-            $msg = "$($f.path): edited by hand since the last install (sha differs from the recorded baseline)"
-            Write-Output "  [CONFLICT] $msg"
-            Write-Output "             kept yours; shipped copy is $($f.path).new"
-            $conflicts += $msg
-            $kept++
-            $outcome[$f.path] = @{ State = "conflict"; Base = $carry }
-            continue
+            if ($Force) {
+                # Never silent (C10): name the file and the release its bytes came from.
+                Write-Output "  [STALE] $($f.path) (an older shipped copy -- $staleFrom; not a hand edit, replaced with the shipped one)"
+                $staleReplaced += $f.path
+            }
         }
 
         if (-not $Force) {
@@ -997,6 +1089,10 @@ if ($null -ne $pp.Rules -and (@($pp.Rules["deny"]).Count + @($pp.Rules["ask"]).C
 # fine" and the whole point of this pass is that some files were NOT updated.
 Write-Output ""
 Write-Output "[summary] written=$written  merged=$merged  kept=$kept  skipped=$skipped  conflicted=$($conflicts.Count)  unchanged=$unchanged"
+if ($staleReplaced.Count -gt 0) {
+    Write-Output "[summary] $($staleReplaced.Count) older shipped copy(ies) replaced -- each was byte-identical to an earlier release (release index), not a hand edit:"
+    foreach ($s in $staleReplaced) { Write-Output "  - $s" }
+}
 if ($merges.Count -gt 0) {
     Write-Output "[summary] merged in place -- your fields survived:"
     foreach ($m in $merges) { Write-Output "  - $m" }
