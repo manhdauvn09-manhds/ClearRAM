@@ -29,6 +29,8 @@ Một bản duy nhất (C15). Các bản 2026-10-10.4 / 2026-10-11.1 / 2026-10-1
 
 **Office 2026-11-26** — operator chạy `docs/security/Update-Office.ps1` (local); đo `VersionToReport` 16.0.20625.20108 → 16.0.20625.20142. Bản vá CVE Outlook KEV cho Current Channel là 2610 build 20527.20196 (nguồn thứ cấp) → đã vá; report local mục 6 cập nhật.
 
+**Harness 1.8.46 2026-12-23** — operator cài bundle 1.8.45 → 1.8.46 (release toolkit f74157e); bản này thêm khóa `context.declared_tech_stack`. Đã khai `["powershell", "wpf"]` trong `casan-policies.yaml` (giữ bản dự án, không gộp phần khác của `.new`). Đo sau sửa: doctor 17 OK / 2 WARN / 0 FAIL (hết FAIL H1 tech_stack); bundle integrity 103 script khớp receipt v1.8.46; harness-eval policy-ci 65/0/2 skip, red-team 13/13, golden 62/62. Không chạy `tests/Run-Tests.ps1` (không đụng app).
+
 **Harness 2026-12-23** — bundle standard-governance 1.8.36 → 1.8.45 (cài 2026-12-21, harnessd đang chạy v0.3.6 cổng 47631) commit riêng, gồm `command-deny-baseline.json` + schema, `lib-python.ps1` mới, khối `.gitignore` giữ `.harness/scripts/lib/`. Đo 23/12: harness doctor 16 OK / 2 WARN / 1 FAIL; bundle integrity 103 script khớp receipt v1.8.45; harness-eval policy-ci 64/1/2 skip, red-team 13/13, golden 62/62. FAIL doctor (tech_stack unknown) và FAIL policy-ci H1:pointer-store (thiếu srs_path/spec_path) có từ trước bản này (test-reports.jsonl đã 64/1 từ 17/12): context-build chỉ dò file manifest/`SRS*.md`, dự án PowerShell không có. Checks plan/clean-data 18/18/memory-design 13/13/runtime-policies 9/9 PASS; không chạy `tests/Run-Tests.ps1` (bản cập nhật không đụng app).
 
 **Harness H1 2026-12-23** — SRS/spec trỏ tài liệu thật: `casan-policies.yaml` srs_candidates → `IMPLEMENTATION_PLAN.md`, spec_candidates → `docs/ARCHITECTURE.md`; `contracts/project.yaml` domain_refs sửa theo (trước trỏ `docs/harness-spec.md` không tồn tại). Harness-eval sau sửa: policy-ci 65/0/2 skip, red-team 13/13, golden 62/62; doctor vẫn 16 OK / 2 WARN / 1 FAIL (tech_stack, xem OPEN).
@@ -42,7 +44,6 @@ Một bản duy nhất (C15). Các bản 2026-10-10.4 / 2026-10-11.1 / 2026-10-1
 
 ## OPEN
 
-- Harness doctor còn 1 FAIL context (H1): tech_stack unknown. `harness-context-build` (ps1 + sh) chỉ nhận package.json/requirements.txt/go.mod…, không đọc `contracts/project.yaml` và không có khóa khai báo; toolkit gốc 1.8.45 cũng vậy. Không sửa script bundle tại đây (lệch receipt, bị ghi đè), không tạo manifest giả. until: toolkit `E:\Develop\HarnessAI-ToolKIT` hỗ trợ khai báo stack/PowerShell và bản mới được cài.
 - Còn WARN `agent-config.yaml` là mẫu Node/Vitest. until: chỉnh theo stack PowerShell.
 - `docs/security/` (report + Harden-RdpSmb.ps1 + Update-Office.ps1) chỉ ở local. until: operator chọn giữ local hoặc commit.
 - Security log (4624/4625) chưa đọc được (cần admin). until: operator chạy kiểm Security log elevated (Get-WinEvent Security 4624 type 10 / 4625, 72h).

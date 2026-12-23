@@ -839,11 +839,19 @@ def run(root, ci=False):
         m = re.search(r'tech_stack:\s*\[?\s*"?unknown"?\s*\]?', txt)
         has_srs = bool(re.search(r'srs_path:\s*\S', txt))
         if m:
-            yield FAIL, "context (H1)", "tech_stack is [\"unknown\"] — this fails H1-4 permanently and silently. Fill it in."
+            yield FAIL, "context (H1)", (
+                "tech_stack is [\"unknown\"] — no manifest file was found and the project declared "
+                "none; this fails H1-4. Declare it in .harness/control/casan-policies.yaml → "
+                "context.declared_tech_stack, e.g. [\"powershell\", \"wpf\"]; the next SessionStart "
+                "(or harness-context-build) picks it up. Do not edit pipeline-context.yaml (it is "
+                "rebuilt), and contracts/project.yaml is not read: it ships with sample values.")
         elif not has_srs:
             yield WARN, "context (H1)", "present but srs_path not set — H1 partial."
         else:
-            yield OK, "context (H1)", "present, tech_stack set, srs_path set."
+            # C13: say where the value came from. A store built before 1.8.46 has no source.
+            src = re.search(r'^tech_stack_source:\s*"?([^"\r\n]+)', txt, re.M)
+            yield OK, "context (H1)", "present, tech_stack set%s, srs_path set." % (
+                " (source: %s)" % src.group(1).strip() if src else "")
 
     # 5) casan-policies — the file most scoring criteria read.
     pol = os.path.join(H, "control", "casan-policies.yaml")

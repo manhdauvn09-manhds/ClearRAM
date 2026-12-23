@@ -39,6 +39,11 @@
             "type": "string"
           }
         },
+        "declared_tech_stack": {
+          "type": "array",
+          "description": "Technologies the project states for itself; non-empty wins over manifest detection in harness-context-build. Ships empty.",
+          "items": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9 .+#/_-]*$", "not": { "pattern": "^[Uu][Nn][Kk][Nn][Oo][Ww][Nn]$" } }
+        },
         "clean_on_stale": {
           "type": "boolean"
         }

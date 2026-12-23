@@ -27,6 +27,8 @@ context:
     - "tech_stack"
     - "artifact_paths"
   clean_on_stale: true
+  # This repo has no manifest file to detect a stack from (PowerShell 5.1 + WPF), so it is declared.
+  declared_tech_stack: ["powershell", "wpf"]
   # C2 - discovery is DATA, not hardcoded in the scan scripts. Every entry below
   # is a path/glob relative to the repo root, evaluated IN ORDER:
   #   no wildcard -> exact path, taken when it exists (canonical, preferred)
