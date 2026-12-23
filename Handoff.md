@@ -31,6 +31,8 @@ Một bản duy nhất (C15). Các bản 2026-10-10.4 / 2026-10-11.1 / 2026-10-1
 
 **Harness 2026-12-23** — bundle standard-governance 1.8.36 → 1.8.45 (cài 2026-12-21, harnessd đang chạy v0.3.6 cổng 47631) commit riêng, gồm `command-deny-baseline.json` + schema, `lib-python.ps1` mới, khối `.gitignore` giữ `.harness/scripts/lib/`. Đo 23/12: harness doctor 16 OK / 2 WARN / 1 FAIL; bundle integrity 103 script khớp receipt v1.8.45; harness-eval policy-ci 64/1/2 skip, red-team 13/13, golden 62/62. FAIL doctor (tech_stack unknown) và FAIL policy-ci H1:pointer-store (thiếu srs_path/spec_path) có từ trước bản này (test-reports.jsonl đã 64/1 từ 17/12): context-build chỉ dò file manifest/`SRS*.md`, dự án PowerShell không có. Checks plan/clean-data 18/18/memory-design 13/13/runtime-policies 9/9 PASS; không chạy `tests/Run-Tests.ps1` (bản cập nhật không đụng app).
 
+**Harness H1 2026-12-23** — SRS/spec trỏ tài liệu thật: `casan-policies.yaml` srs_candidates → `IMPLEMENTATION_PLAN.md`, spec_candidates → `docs/ARCHITECTURE.md`; `contracts/project.yaml` domain_refs sửa theo (trước trỏ `docs/harness-spec.md` không tồn tại). Harness-eval sau sửa: policy-ci 65/0/2 skip, red-team 13/13, golden 62/62; doctor vẫn 16 OK / 2 WARN / 1 FAIL (tech_stack, xem OPEN).
+
 **Harness 2026-11-25** — bundle standard-governance 1.8.36 / harnessd 0.3.3 (HarnessAIToolKIT release c32bb41) commit vào repo; `harnessd.py` khớp SHA1 nguồn toolkit (d1ad936…), `tests/policy/test_harnessd_root_and_shutdown.py` của toolkit 7/7 pass; untrack 12 file telemetry/ledger/context (vẫn trên đĩa). Đã gộp `.new`: `casan-policies.yaml` (+worktrees/write_scope/daemon port 47631, không mất dòng nào) và `token-pricing.json` (+model 5.5) lấy bản mới, pass schema; `contracts/project.yaml` giữ bản dự án. Checks plan/clean-data/memory-design/runtime-policies PASS 25/11.
 
 ## NEXT
@@ -40,7 +42,8 @@ Một bản duy nhất (C15). Các bản 2026-10-10.4 / 2026-10-11.1 / 2026-10-1
 
 ## OPEN
 
-- Harness context H1 FAIL (tech_stack unknown, thiếu srs_path/spec_path). until: thêm `srs_candidates`/`spec_candidates` (và stack) vào `casan-policies.yaml` trỏ tài liệu thật của dự án, doctor + policy-ci hết FAIL. Cũng còn WARN `agent-config.yaml` là mẫu Node/Vitest. until: chỉnh theo stack PowerShell.
+- Harness doctor còn 1 FAIL context (H1): tech_stack unknown. `harness-context-build` (ps1 + sh) chỉ nhận package.json/requirements.txt/go.mod…, không đọc `contracts/project.yaml` và không có khóa khai báo; toolkit gốc 1.8.45 cũng vậy. Không sửa script bundle tại đây (lệch receipt, bị ghi đè), không tạo manifest giả. until: toolkit `E:\Develop\HarnessAI-ToolKIT` hỗ trợ khai báo stack/PowerShell và bản mới được cài.
+- Còn WARN `agent-config.yaml` là mẫu Node/Vitest. until: chỉnh theo stack PowerShell.
 - `docs/security/` (report + Harden-RdpSmb.ps1 + Update-Office.ps1) chỉ ở local. until: operator chọn giữ local hoặc commit.
 - Security log (4624/4625) chưa đọc được (cần admin). until: operator chạy kiểm Security log elevated (Get-WinEvent Security 4624 type 10 / 4625, 72h).
 - Shortcut Desktop (source + portable) chưa launch thử. until: user mở GUI từ từng shortcut và xác nhận.

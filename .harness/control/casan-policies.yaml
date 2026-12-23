@@ -42,10 +42,9 @@ context:
     - "lib"                                 # "*/__init__.py" names a Python package on
     - "*/__init__.py"                       # layouts whose package is not called "src"
   srs_candidates:
-    # This repo has no separate SRS - harness-spec.md IS where the requirements
-    # are stated, so it legitimately serves as the SRS pointer here. A project
-    # with a real SRS keeps the canonical entries below and drops this line.
-    - "docs/harness-spec.md"
+    # MemoryClear has no separate SRS: requirements and acceptance criteria are
+    # stated per task in IMPLEMENTATION_PLAN.md (generated from plan/tasks.json).
+    - "IMPLEMENTATION_PLAN.md"
     - "docs/SRS.md"
     - "docs/srs.md"
     - "SRS.md"
@@ -55,7 +54,7 @@ context:
   spec_candidates:
     # Put YOUR canonical spec first - an exact path that does not exist is simply
     # skipped, so per-project entries are safe to keep in this shared default.
-    - "docs/harness-spec.md"
+    - "docs/ARCHITECTURE.md"
     - "docs/spec.md"
     - "docs/SPEC.md"
     - "spec.md"

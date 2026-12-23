@@ -11,8 +11,8 @@ project:
     databases: []
     infrastructure: ["claude-code"]
   domain_refs:
-    srs: "docs/harness-spec.md"
-    architecture: "docs/harness-spec.md#4"
+    srs: "IMPLEMENTATION_PLAN.md"
+    architecture: "docs/ARCHITECTURE.md"
     api_spec: ""
     test_plan: ""
     deployment_guide: ""
