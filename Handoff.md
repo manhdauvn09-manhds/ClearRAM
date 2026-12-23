@@ -29,6 +29,8 @@ Một bản duy nhất (C15). Các bản 2026-10-10.4 / 2026-10-11.1 / 2026-10-1
 
 **Office 2026-11-26** — operator chạy `docs/security/Update-Office.ps1` (local); đo `VersionToReport` 16.0.20625.20108 → 16.0.20625.20142. Bản vá CVE Outlook KEV cho Current Channel là 2610 build 20527.20196 (nguồn thứ cấp) → đã vá; report local mục 6 cập nhật.
 
+**Test journal 2026-12-23** — `Check-TaskRelease` và `Check-TempUI` chạy trên bản sao `app` trong `artifacts\` nên journal không còn vào `.data` thật (có assert giữ điều này); không đổi app. Đo: Run-Suite 28/28 (97 s), `.data` 164 → 164.
+
 **Agent pack 2026-12-23** — `agent-config.yaml` khai lệnh PowerShell thật (hết WARN mẫu Node/Vitest). Thêm `tests/Run-Suite.ps1`: không tham số = toàn bộ 28 mục (22 Check-*, Run-Tests, smoke WPF, 4 check node); truyền file = test liên quan, không chắc thì chạy hết. Đo: 2 lượt liên tiếp 28/28 (151 s, 120 s); doctor 18 OK / 1 WARN / 0 FAIL; policy-ci 65/0/2 skip; agent-config pass schema. CI vẫn dùng danh sách riêng trong `verify.yml` (thiếu HistoryUI, JournalHistory, TaskRelease, TaskUI, TempUI).
 
 **CI 2026-12-23** — workflow `Verify PowerShell preview` đỏ từ a6c1a7d (26/11) tới 9d85647: `tests/Check-DiskReviewUI.ps1` còn đòi 29 điều khiển trong khi nút DiskHistory đưa lên 30 (Check-DiskUI đã sửa, file này bị sót); các bước sau nó bị bỏ qua suốt thời gian đó. Đã sửa thành 30, không đụng app. Đo trên máy (PS 5.1): Run-Tests 14/14, Check-Clear 12/12, Checkboxes, smoke WPF và mọi Check-* trong workflow exit 0 (DiskOperations 17/17, DiskOperationUI 13/13 khi chạy riêng). Kết quả CI của commit sửa: xem GitHub Actions.
@@ -48,7 +50,6 @@ Một bản duy nhất (C15). Các bản 2026-10-10.4 / 2026-10-11.1 / 2026-10-1
 
 ## OPEN
 
-- `tests/Check-TaskRelease.ps1` ghi journal của process mẫu vào `.data` thật (đo 23/12: +10 file `memory-operation-*.jsonl` sau một lượt Run-Suite, 121 → 131), làm bẩn Lịch sử thao tác. until: test ghi vào thư mục fixture như Check-TempCleanup đã làm.
 - `docs/security/` (report + Harden-RdpSmb.ps1 + Update-Office.ps1) chỉ ở local. until: operator chọn giữ local hoặc commit.
 - Security log (4624/4625) chưa đọc được (cần admin). until: operator chạy kiểm Security log elevated (Get-WinEvent Security 4624 type 10 / 4625, 72h).
 - Shortcut Desktop (source + portable) chưa launch thử. until: user mở GUI từ từng shortcut và xác nhận.
@@ -60,7 +61,7 @@ Một bản duy nhất (C15). Các bản 2026-10-10.4 / 2026-10-11.1 / 2026-10-1
 - Danh sách app đóng một chạm. until: user cung cấp và duyệt; mặc định trống, không suy ra từ CPU thấp.
 - Nhiều instance cùng ghi settings/log/cooldown. until: có kiểm thử multi-instance.
 - Visual QA các trang HTML. until: operator xem trực quan; DOM fixture không thay visual QA, không vòng chặn file:// bằng server/browser khác.
-- 16 journal thử nghiệm cũ `{"Kind":"TestOnly"}` còn trong `.data` thật (hiện `NotChain`, test đã sửa 26/11 không ghi thêm). until: operator xóa các file đó hoặc chấp nhận giữ.
+- 164 journal `*-operation-*.jsonl` trong `.data` thật đều do test ghi (97 memory của `MemoryClear.TaskQA.exe`, 67 temp của file QA; đo 23/12), làm bẩn Lịch sử thao tác. Test đã sửa, không ghi thêm. until: operator đồng ý dọn hoặc chấp nhận giữ.
 
 ## AVOID
 

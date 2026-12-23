@@ -1,8 +1,11 @@
 ﻿#requires -version 5.1
 $ErrorActionPreference='Stop'
 $projectRoot=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'));Set-Location -LiteralPath $projectRoot
-. (Join-Path $projectRoot 'MemoryClear.ps1') -SmokeTest -ControlsOnly
-Import-Module (Join-Path $projectRoot 'app\CleanData\TempCleanup.psm1') -DisableNameChecking
+# The app writes journals beside its own folder: run a copy so they never reach the real .data.
+$appRoot=Join-Path $projectRoot ('artifacts\temp-ui-fixture-'+[guid]::NewGuid().ToString('N'));New-Item -ItemType Directory -Path $appRoot|Out-Null
+Copy-Item -LiteralPath (Join-Path $projectRoot 'MemoryClear.ps1'),(Join-Path $projectRoot 'app') -Destination $appRoot -Recurse
+. (Join-Path $appRoot 'MemoryClear.ps1') -SmokeTest -ControlsOnly
+Import-Module (Join-Path $appRoot 'app\CleanData\TempCleanup.psm1') -DisableNameChecking
 $results=New-Object 'System.Collections.Generic.List[object]'
 function Assert {param([bool]$Value,[string]$Message);if(-not$Value){throw $Message}}
 function Check {param([string]$Name,[scriptblock]$Action);try{&$Action;$results.Add([pscustomobject]@{Name=$Name;Passed=$true;Error=''})}catch{$results.Add([pscustomobject]@{Name=$Name;Passed=$false;Error=$_.Exception.Message})}}
@@ -20,7 +23,7 @@ try{
     Check 'First review freezes exact list; second acknowledgment is required' {Click $v.UI.TempNext;Assert ($v.Plan.Stage-eq'Confirm'-and$v.UI.TempAck.Visibility-eq'Visible'-and$v.UI.TempFiles.IsReadOnly-and-not$v.UI.TempRun.IsEnabled) 'Confirmation guard failed'}
     Check 'Back clears approval and re-scans only own QA paths' {Click $v.UI.TempBack;Wait-Temp $v;Assert ($v.Plan.Stage-eq'Review'-and-not@($v.Rows|Where-Object{$_.Selected}).Count-and-not$v.UI.TempAck.IsChecked) 'Back retained approval'}
     Check 'Offscreen review visual can render without showing native window' {$content=$v.Window.Content;$content.Measure([Windows.Size]::new(1020,690));$content.Arrange([Windows.Rect]::new(0,0,1020,690));$content.UpdateLayout();$bmp=[Windows.Media.Imaging.RenderTargetBitmap]::new(1020,690,96,96,[Windows.Media.PixelFormats]::Pbgra32);$bmp.Render($content);$encoder=New-Object Windows.Media.Imaging.PngBitmapEncoder;$encoder.Frames.Add([Windows.Media.Imaging.BitmapFrame]::Create($bmp));$stream=[IO.File]::Create((Join-Path $projectRoot 'artifacts\temp-ui-preview.png'));try{$encoder.Save($stream)}finally{$stream.Dispose()}}
-    Check 'Permanent Run worker deletes only exact own QA files and reports finish' {Click $v.UI.TempSelectAll;Click $v.UI.TempNext;$v.UI.TempAck.IsChecked=$true;Click $v.UI.TempAck;Click $v.UI.TempRun;Assert ($v.Busy-and-not$v.UI.TempClose.IsEnabled-and$v.UI.TempStop.IsEnabled) 'Running state missing';Wait-Temp $v;Assert ($v.Result.Status-eq'Completed'-and$v.Result.Processed-eq2-and-not[IO.File]::Exists($paths[0])-and-not[IO.File]::Exists($paths[1])-and$v.UI.TempStatus.Text.Contains('kết thúc')-and$v.Rows[0].Effect.Contains('Deleted')-and-not$v.Rows[0].Selected-and-not$v.UI.TempRun.IsEnabled) 'Run/finish not proven'}
+    Check 'Permanent Run worker deletes only exact own QA files and reports finish' {Click $v.UI.TempSelectAll;Click $v.UI.TempNext;$v.UI.TempAck.IsChecked=$true;Click $v.UI.TempAck;Click $v.UI.TempRun;Assert ($v.Busy-and-not$v.UI.TempClose.IsEnabled-and$v.UI.TempStop.IsEnabled) 'Running state missing';Wait-Temp $v;Assert ($v.Result.Journal.StartsWith($appRoot)) 'Test journal reached the real .data';Assert ($v.Result.Status-eq'Completed'-and$v.Result.Processed-eq2-and-not[IO.File]::Exists($paths[0])-and-not[IO.File]::Exists($paths[1])-and$v.UI.TempStatus.Text.Contains('kết thúc')-and$v.Rows[0].Effect.Contains('Deleted')-and-not$v.Rows[0].Selected-and-not$v.UI.TempRun.IsEnabled) 'Run/finish not proven'}
 }finally{if($v){if($v.Busy){$v.Token.Cancel();Wait-Temp $v};$v.Timer.Stop();if($v.Plan){Close-MCTempPlan $v.Plan.Id};$v.Window.Close()}}
 $r=[pscustomobject]@{Timestamp=[DateTime]::UtcNow.ToString('o');Runtime=$PSVersionTable.PSVersion.ToString();Passed=@($results|Where-Object{$_.Passed}).Count;Failed=@($results|Where-Object{-not$_.Passed}).Count;Checks=$results.ToArray();Scope='Offscreen WPF, real DispatcherTimer/background workers, only exact own newly created QA Temp files deleted; no human/DPI acceptance';Image='artifacts/temp-ui-preview.png'}
 $r|ConvertTo-Json -Depth 7|Set-Content (Join-Path $projectRoot 'docs\verification\temp-ui-tests.json') -Encoding UTF8
